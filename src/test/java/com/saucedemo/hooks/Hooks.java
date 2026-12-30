@@ -1,6 +1,8 @@
 package com.saucedemo.hooks;
 
+import com.saucedemo.config.ConfigManager;
 import com.saucedemo.core.DriverFactory;
+import com.saucedemo.core.WaitHelper;
 import io.cucumber.java.After;
 import io.cucumber.java.Before;
 import io.cucumber.java.Scenario;
@@ -12,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.ByteArrayInputStream;
+import java.time.Duration;
 
 /**
  * Cucumber scenario lifecycle hooks for WebDriver initialization,
@@ -36,8 +39,23 @@ public class Hooks {
             } else {
                 log.info("Scenario passed: '{}'", scenario.getName());
             }
+            pauseBeforeQuitIfConfigured();
         } finally {
             DriverFactory.quitDriver();
+        }
+    }
+
+    private void pauseBeforeQuitIfConfigured() {
+        int delaySeconds = ConfigManager.getTeardownDelaySeconds();
+        if (ConfigManager.isHeadless() || delaySeconds <= 0) {
+            return;
+        }
+        try {
+            WebDriver driver = DriverFactory.getDriver();
+            log.info("Pausing {} second(s) before closing browser", delaySeconds);
+            new WaitHelper(driver).pauseForObservation(Duration.ofSeconds(delaySeconds));
+        } catch (IllegalStateException e) {
+            // Driver failed to initialize during @Before; nothing to pause on.
         }
     }
 

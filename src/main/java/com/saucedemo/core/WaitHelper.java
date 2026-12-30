@@ -69,6 +69,19 @@ public class WaitHelper {
                 ((JavascriptExecutor) webDriver).executeScript("return document.readyState")));
     }
 
+    /**
+     * Keeps the browser open for visual observation using WebDriverWait (without Thread.sleep).
+     */
+    public void pauseForObservation(Duration duration) {
+        if (duration == null || duration.isZero() || duration.isNegative()) {
+            return;
+        }
+        long endNanos = System.nanoTime() + duration.toNanos();
+        new WebDriverWait(driver, duration.plusSeconds(2))
+                .pollingEvery(Duration.ofMillis(250))
+                .until(webDriver -> System.nanoTime() >= endNanos);
+    }
+
     public WebDriver getDriver() {
         return driver;
     }

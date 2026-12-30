@@ -1,17 +1,27 @@
 package com.saucedemo.core;
 
 import com.saucedemo.config.ConfigManager;
+import org.openqa.selenium.SessionNotCreatedException;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
+import org.openqa.selenium.chrome.ChromeDriverService;
 import org.openqa.selenium.chrome.ChromeOptions;
 import org.openqa.selenium.edge.EdgeDriver;
+import org.openqa.selenium.edge.EdgeDriverService;
 import org.openqa.selenium.edge.EdgeOptions;
 import org.openqa.selenium.firefox.FirefoxDriver;
 import org.openqa.selenium.firefox.FirefoxOptions;
+import org.openqa.selenium.firefox.GeckoDriverService;
+import org.openqa.selenium.manager.SeleniumManager;
+import org.openqa.selenium.manager.SeleniumManagerOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.File;
 import java.time.Duration;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Thread-safe WebDriver lifecycle manager using ThreadLocal for parallel execution.
@@ -81,11 +91,71 @@ public final class DriverFactory {
 
     private static WebDriver createDriver(String browser, boolean headless) {
         return switch (browser) {
-            case "chrome" -> new ChromeDriver(buildChromeOptions(headless));
-            case "firefox" -> new FirefoxDriver(buildFirefoxOptions(headless));
-            case "edge" -> new EdgeDriver(buildEdgeOptions(headless));
+            case "chrome" -> {
+                ChromeOptions options = buildChromeOptions(headless);
+                yield createWithPathFallback(
+                        "chrome",
+                        "webdriver.chrome.driver",
+                        () -> new ChromeDriver(options),
+                        driverFile -> new ChromeDriver(
+                                new ChromeDriverService.Builder().usingDriverExecutable(driverFile).build(),
+                                options));
+            }
+            case "firefox" -> {
+                FirefoxOptions options = buildFirefoxOptions(headless);
+                yield createWithPathFallback(
+                        "firefox",
+                        "webdriver.gecko.driver",
+                        () -> new FirefoxDriver(options),
+                        driverFile -> new FirefoxDriver(
+                                new GeckoDriverService.Builder().usingDriverExecutable(driverFile).build(),
+                                options));
+            }
+            case "edge" -> {
+                EdgeOptions options = buildEdgeOptions(headless);
+                yield createWithPathFallback(
+                        "edge",
+                        "webdriver.edge.driver",
+                        () -> new EdgeDriver(options),
+                        driverFile -> new EdgeDriver(
+                                new EdgeDriverService.Builder().usingDriverExecutable(driverFile).build(),
+                                options));
+            }
             default -> throw new IllegalArgumentException("Unsupported browser: " + browser);
         };
+    }
+
+    /**
+     * Falls back to Selenium Manager with --skip-driver-in-path when a stale driver
+     * on the system PATH causes a browser/driver version mismatch.
+     */
+    private static WebDriver createWithPathFallback(
+            String browser,
+            String driverProperty,
+            Supplier<WebDriver> primaryCreator,
+            Function<File, WebDriver> fallbackCreator) {
+        try {
+            return primaryCreator.get();
+        } catch (SessionNotCreatedException e) {
+            String configuredPath = System.getProperty(driverProperty);
+            if (configuredPath != null && !configuredPath.isBlank()) {
+                throw e;
+            }
+            log.warn("Default {} driver failed due to session mismatch; retrying via Selenium Manager skipping PATH",
+                    browser);
+            return fallbackCreator.apply(resolveDriverSkippingPath(browser));
+        }
+    }
+
+    private static File resolveDriverSkippingPath(String browser) {
+        SeleniumManagerOutput.Result result = SeleniumManager.getInstance()
+                .getBinaryPaths(List.of("--browser", browser, "--skip-driver-in-path"));
+        String driverPath = result.getDriverPath();
+        if (driverPath == null || driverPath.isBlank()) {
+            throw new IllegalStateException("Selenium Manager did not return a driver path for browser: " + browser);
+        }
+        log.info("Resolved {} driver bypassing PATH: {}", browser, driverPath);
+        return new File(driverPath);
     }
 
     private static ChromeOptions buildChromeOptions(boolean headless) {

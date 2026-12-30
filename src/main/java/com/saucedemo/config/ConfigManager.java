@@ -99,6 +99,10 @@ public final class ConfigManager {
         return getInt("page.load.timeout.seconds", 30);
     }
 
+    public static int getTeardownDelaySeconds() {
+        return getInt("teardown.delay.seconds", 0);
+    }
+
     public static boolean isAiEnabled() {
         return getBoolean("ai.enabled", false);
     }
